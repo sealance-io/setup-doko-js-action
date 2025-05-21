@@ -27,10 +27,10 @@ jobs:
 
 
   test-container:
-    name: Test in Debian container
+    name: Test in Ubuntu container
     runs-on: ubuntu-latest
     container:
-      image: debian:bookworm
+      image: ubuntu:latest
       
     steps:      
       - uses: actions/checkout@v4
