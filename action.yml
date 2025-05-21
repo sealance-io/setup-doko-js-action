@@ -171,7 +171,8 @@ runs:
         node-version: ${{ inputs.node-version }}
 
     - name: Install Rust and Cargo
-      uses: dtolnay/rust-toolchain@1.82.0
+      # Uses 'master' in order to use 'toolchain' (asses alternatives)
+      uses: dtolnay/rust-toolchain@master
       with:
         toolchain: ${{ inputs.rust-version }}
 
