@@ -1,0 +1,40 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write  # Needed for creating releases and pushing tags
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          
+      - name: Create Release
+        id: create_release
+        uses: actions/create-release@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ github.ref }}
+          release_name: Release ${{ github.ref }}
+          draft: false
+          prerelease: ${{ contains(github.ref, '-') }}
+          
+      - name: Update Major Version Tag
+        if: ${{ !contains(github.ref, '-') }}
+        run: |
+          git config user.name github-actions
+          git config user.email github-actions@github.com
+          
+          TAG_NAME="${GITHUB_REF#refs/tags/}"
+          MAJOR_VERSION=$(echo $TAG_NAME | cut -d. -f1)
+          
+          git tag -fa "${MAJOR_VERSION}" -m "Update ${MAJOR_VERSION} tag"
+          git push origin "${MAJOR_VERSION}" --force
