@@ -24,3 +24,25 @@ jobs:
           dokojs --help
       - name: Display installed version
         run: echo "Installed version is ${{ steps.setup-doko.outputs.version }}"
+
+
+  test-container:
+    name: Test in Debian container
+    runs-on: ubuntu-latest
+    container:
+      image: debian:bookworm
+      
+    steps:      
+      - uses: actions/checkout@v4
+      - name: Test setup-doko-js action in container
+        id: setup-doko-container
+        uses: ./
+        with:
+          doko-repo: 'sealance-io/doko-js'
+          doko-branch: 'fixes_to_dokojs'  
+      - name: Verify dokojs is installed in container
+        run: |
+          dokojs --version
+          dokojs --help     
+      - name: Display installed version
+        run: echo "Installed version is ${{ steps.setup-doko-container.outputs.version }}"
