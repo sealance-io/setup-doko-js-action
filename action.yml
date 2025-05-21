@@ -71,7 +71,7 @@ runs:
         node-version: ${{ inputs.node-version }}
 
     - name: Install Rust and Cargo
-      uses: dtolnay/rust-toolchain@1.77.0
+      uses: dtolnay/rust-toolchain@1.82.0
       with:
         toolchain: ${{ inputs.rust-version }}
 
