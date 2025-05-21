@@ -1,0 +1,34 @@
+name: Test with doko-js
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Setup doko-js-cli
+        id: setup-doko
+        uses: sealance-io/setup-doko-js-action@v0.1.0
+        with:
+          doko-repo: 'sealance-io/doko-js'
+          doko-branch: 'fixes_to_dokojs'
+        
+      - name: Verify dokojs is installed
+        run: |
+          dokojs --version
+          dokojs --help
+      - name: Display installed version
+        run: echo "Installed version is ${{ steps.setup-doko.outputs.version }}"
+
+      - name: Run build command
+        run: |
+          dokojs compile
