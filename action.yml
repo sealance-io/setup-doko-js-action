@@ -31,6 +31,49 @@ inputs:
 runs:
   using: "composite"
   steps:
+    - name: Ensure required dependencies
+      shell: bash
+      run: |
+        # Function to check if a command exists
+        command_exists() {
+          command -v "$1" &> /dev/null
+        }
+        
+        # Function to install packages based on the available package manager
+        install_packages() {
+          if command_exists apt-get; then
+            echo "Using apt-get to install packages..."
+            apt-get update -qq && apt-get install -y "$@"
+          elif command_exists yum; then
+            echo "Using yum to install packages..."
+            yum install -y "$@"
+          elif command_exists apk; then
+            echo "Using apk to install packages..."
+            apk add --no-cache "$@"
+          else
+            echo "::error::Unsupported package manager. Please ensure the following packages are installed: $@"
+            exit 1
+          fi
+        }
+        
+        # List of required packages
+        required_packages="git curl ca-certificates"
+        
+        # Install missing packages
+        missing_packages=""
+        for pkg in $required_packages; do
+          if ! command_exists "$pkg"; then
+            missing_packages="$missing_packages $pkg"
+          fi
+        done
+        
+        if [ -n "$missing_packages" ]; then
+          echo "Installing missing packages:$missing_packages"
+          install_packages $missing_packages
+        else
+          echo "All required packages are already installed"
+        fi
+
     - name: Clone doko-js-cli branch
       uses: actions/checkout@v4.2.2
       with:
