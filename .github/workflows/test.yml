@@ -1,0 +1,26 @@
+name: Test Action
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  test-ubuntu:
+    name: Test on Ubuntu
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test setup-doko-js action
+        uses: ./
+        with:
+          doko-repo: 'sealance-io/doko-js'
+          doko-branch: 'fixes_to_dokojs'
+      - name: Verify dokojs is installed
+        run: |
+          dokojs --version
+          dokojs --help
+      - name: Display installed version
+        run: echo "Installed version is ${{ steps.setup-doko.outputs.version }}"
