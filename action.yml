@@ -139,11 +139,14 @@ runs:
           exit 1
         fi
 
-        if ! VERSION_OUTPUT=$(dokojs --version); then
-          echo "::error::Failed to verify dokojs version"
+        # Run version check but extract just the version number
+        VERSION_OUTPUT=$(dokojs --version | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+' || echo "unknown")
+        
+        if [ "$VERSION_OUTPUT" = "unknown" ]; then
+          echo "::error::Failed to extract version number from dokojs --version output"
           exit 1
         fi
-
+    
         echo "doko-js-cli installed successfully (version: $VERSION_OUTPUT)"
         echo "DOKOJS_VERSION=$VERSION_OUTPUT" >> "$GITHUB_ENV"
 
