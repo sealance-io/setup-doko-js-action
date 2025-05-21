@@ -34,6 +34,23 @@ runs:
     - name: Ensure required dependencies
       shell: bash
       run: |
+        set -euo pipefail
+        
+        # Detect if we're running as root
+        if [ "$(id -u)" -eq 0 ]; then
+          echo "Running as root user"
+          SUDO=""
+        else
+          echo "Running as non-root user, will use sudo if available"
+          if command -v sudo &> /dev/null; then
+            SUDO="sudo"
+          else
+            echo "WARNING: Not running as root and sudo not available. Package installation may fail."
+            echo "If you encounter permission errors, you need to run this container as root or install dependencies beforehand."
+            SUDO=""
+          fi
+        fi
+        
         # Function to check if a command exists
         command_exists() {
           command -v "$1" &> /dev/null
@@ -43,36 +60,76 @@ runs:
         install_packages() {
           if command_exists apt-get; then
             echo "Using apt-get to install packages..."
-            apt-get update -qq && apt-get install -y "$@"
+            $SUDO apt-get update -qq && $SUDO apt-get install -y "$@"
           elif command_exists yum; then
             echo "Using yum to install packages..."
-            yum install -y "$@"
+            $SUDO yum install -y "$@"
           elif command_exists apk; then
             echo "Using apk to install packages..."
-            apk add --no-cache "$@"
+            $SUDO apk add --no-cache "$@"
           else
             echo "::error::Unsupported package manager. Please ensure the following packages are installed: $@"
             exit 1
           fi
         }
         
-        # List of required packages
-        required_packages="git curl ca-certificates"
+        # Determine distro-specific packages
+        if command_exists apt-get; then
+          # Debian/Ubuntu require build-essential for Rust compilation
+          BUILD_PACKAGES="build-essential pkg-config libssl-dev"
+        elif command_exists yum; then
+          # RHEL/CentOS/Fedora packages
+          BUILD_PACKAGES="gcc gcc-c++ make pkgconfig openssl-devel"
+        elif command_exists apk; then
+          # Alpine packages
+          BUILD_PACKAGES="build-base pkgconfig openssl-dev"
+        else
+          BUILD_PACKAGES=""
+        fi
+        
+        # Base packages needed for all distributions
+        BASE_PACKAGES="git curl ca-certificates"
+        
+        # Combined package list
+        ALL_PACKAGES="$BASE_PACKAGES $BUILD_PACKAGES"
         
         # Install missing packages
         missing_packages=""
-        for pkg in $required_packages; do
+        for pkg in $ALL_PACKAGES; do
+          # Skip package existence check for build tools and dev packages
+          # They're hard to detect reliably with 'command -v'
+          if [[ "$BUILD_PACKAGES" == *"$pkg"* ]]; then
+            missing_packages="$missing_packages $pkg"
+            continue
+          fi
+          
+          # Check if base tool commands exist
           if ! command_exists "$pkg"; then
             missing_packages="$missing_packages $pkg"
           fi
         done
         
         if [ -n "$missing_packages" ]; then
-          echo "Installing missing packages:$missing_packages"
+          echo "Installing packages:$missing_packages"
           install_packages $missing_packages
         else
-          echo "All required packages are already installed"
+          echo "All required base packages are already installed"
         fi
+        
+        # Always install build packages regardless of command check
+        # This ensures development headers are present
+        echo "Installing build packages: $BUILD_PACKAGES"
+        install_packages $BUILD_PACKAGES
+        
+        # Verify installation
+        echo "Verifying critical tools..."
+        for cmd in git curl gcc; do
+          if ! command_exists "$cmd"; then
+            echo "::warning::$cmd is still not available after installation attempt"
+          else
+            echo "✓ $cmd is available"
+          fi
+        done
 
     - name: Clone doko-js-cli branch
       uses: actions/checkout@v4.2.2
