@@ -46,3 +46,36 @@ jobs:
           dokojs --help     
       - name: Display installed version
         run: echo "Installed version is ${{ steps.setup-doko-container.outputs.version }}"
+
+  test-container-matrix:
+    name: Test on ${{ matrix.container }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        container: [
+          'ubuntu:jammy', 
+          'debian:bookworm', 
+        ]
+    container:
+      image: ${{ matrix.container }}
+    steps:
+      - name: Install git (for checkout)
+        shell: bash
+        run: |
+          if command -v apt-get &> /dev/null; then
+            apt-get update && apt-get install -y git
+          elif command -v yum &> /dev/null; then
+            yum install -y git
+          elif command -v apk &> /dev/null; then
+            apk add --no-cache git
+          fi
+      
+      - uses: actions/checkout@v4
+      
+      - name: Test setup-doko-js action
+        id: setup-doko
+        uses: ./
+        
+      - name: Verify installation
+        run: dokojs --version
