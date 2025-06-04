@@ -74,13 +74,41 @@ jobs:
               ${{ steps.release_info.outputs.is_prerelease == 'true' && '--prerelease' || '' }}
           else
             echo "Release already exists. Ensuring consistency..."
-            # Update release if needed (e.g., prerelease status)
-            if [[ -n "${{ steps.check_release.outputs.release_id }}" ]]; then
+            # Get existing release data
+            EXISTING_RELEASE=$(gh api repos/${{ github.repository }}/releases/tags/${TAG})
+            EXISTING_BODY=$(echo "${EXISTING_RELEASE}" | jq -r '.body // ""')
+            
+            # Only update if necessary (e.g., prerelease status changed)
+            CURRENT_PRERELEASE=$(echo "${EXISTING_RELEASE}" | jq -r '.prerelease')
+            
+            if [[ "${CURRENT_PRERELEASE}" != "${IS_PRERELEASE}" ]]; then
+              echo "Updating prerelease status..."
               gh api \
                 --method PATCH \
                 -H "Accept: application/vnd.github+json" \
                 /repos/${{ github.repository }}/releases/${{ steps.check_release.outputs.release_id }} \
                 -f prerelease="${IS_PRERELEASE}"
+            fi
+            
+            # If release body is empty, generate notes
+            if [[ -z "${EXISTING_BODY}" || "${EXISTING_BODY}" == "null" ]]; then
+              echo "Release has no notes. Generating..."
+              # Get the previous tag
+              PREVIOUS_TAG=$(git describe --tags --abbrev=0 ${TAG}^ 2>/dev/null || echo "")
+              
+              # Generate notes
+              RELEASE_NOTES=$(gh api \
+                --method POST \
+                -H "Accept: application/vnd.github+json" \
+                /repos/${{ github.repository }}/releases/generate-notes \
+                -f tag_name="${TAG}" \
+                -f target_commitish="${{ github.sha }}" \
+                -f previous_tag_name="${PREVIOUS_TAG}" \
+                --jq '.body' || echo "")
+              
+              if [[ -n "${RELEASE_NOTES}" ]]; then
+                gh release edit "${TAG}" --notes "${RELEASE_NOTES}"
+              fi
             fi
           fi
         env:
@@ -108,14 +136,3 @@ jobs:
           # Push the tag
           # Using GITHUB_TOKEN here allows bypassing branch protection for tags
           git push origin "${MAJOR_VERSION}" --force
-          
-      - name: Sync Release Notes (if triggered by tag)
-        if: |
-          steps.release_info.outputs.trigger_source == 'tag_push' &&
-          steps.check_release.outputs.exists == 'true'
-        run: |
-          # Ensure release notes are generated if created via tag push
-          gh release edit "${{ steps.release_info.outputs.tag_name }}" \
-            --generate-notes
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
