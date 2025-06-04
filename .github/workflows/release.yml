@@ -4,6 +4,8 @@ on:
   push:
     tags:
       - 'v*'
+  release:
+    types: [published]
 
 permissions:
   contents: write  # Needed for creating releases and pushing tags
@@ -11,30 +13,109 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    # Prevent recursive triggers
+    if: |
+      (github.event_name == 'push' && github.actor != 'github-actions[bot]') ||
+      (github.event_name == 'release' && github.event.release.assets_url == '')
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
           
-      - name: Create Release
-        id: create_release
-        uses: actions/create-release@v2
+      - name: Determine Release Info
+        id: release_info
+        run: |
+          if [[ "${{ github.event_name }}" == "release" ]]; then
+            # Triggered by GitHub Release UI
+            echo "tag_name=${{ github.event.release.tag_name }}" >> $GITHUB_OUTPUT
+            echo "release_name=${{ github.event.release.name }}" >> $GITHUB_OUTPUT
+            echo "release_body=${{ github.event.release.body }}" >> $GITHUB_OUTPUT
+            echo "is_prerelease=${{ github.event.release.prerelease }}" >> $GITHUB_OUTPUT
+            echo "release_id=${{ github.event.release.id }}" >> $GITHUB_OUTPUT
+            echo "trigger_source=release_ui" >> $GITHUB_OUTPUT
+          else
+            # Triggered by git tag push
+            TAG_NAME="${GITHUB_REF#refs/tags/}"
+            echo "tag_name=${TAG_NAME}" >> $GITHUB_OUTPUT
+            echo "release_name=Release ${TAG_NAME}" >> $GITHUB_OUTPUT
+            echo "release_body=" >> $GITHUB_OUTPUT
+            echo "is_prerelease=${{ contains(github.ref, '-') }}" >> $GITHUB_OUTPUT
+            echo "release_id=" >> $GITHUB_OUTPUT
+            echo "trigger_source=tag_push" >> $GITHUB_OUTPUT
+          fi
+          
+      - name: Check if Release Exists
+        id: check_release
+        run: |
+          TAG="${{ steps.release_info.outputs.tag_name }}"
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            echo "exists=true" >> $GITHUB_OUTPUT
+            RELEASE_ID=$(gh api repos/${{ github.repository }}/releases/tags/${TAG} --jq '.id')
+            echo "release_id=${RELEASE_ID}" >> $GITHUB_OUTPUT
+          else
+            echo "exists=false" >> $GITHUB_OUTPUT
+            echo "release_id=" >> $GITHUB_OUTPUT
+          fi
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tag_name: ${{ github.ref }}
-          release_name: Release ${{ github.ref }}
-          draft: false
-          prerelease: ${{ contains(github.ref, '-') }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          
+      - name: Create or Update Release
+        id: create_or_update_release
+        run: |
+          TAG="${{ steps.release_info.outputs.tag_name }}"
+          RELEASE_NAME="${{ steps.release_info.outputs.release_name }}"
+          IS_PRERELEASE="${{ steps.release_info.outputs.is_prerelease }}"
+          
+          if [[ "${{ steps.check_release.outputs.exists }}" == "false" ]]; then
+            echo "Creating new release..."
+            gh release create "${TAG}" \
+              --title "${RELEASE_NAME}" \
+              --generate-notes \
+              ${{ steps.release_info.outputs.is_prerelease == 'true' && '--prerelease' || '' }}
+          else
+            echo "Release already exists. Ensuring consistency..."
+            # Update release if needed (e.g., prerelease status)
+            if [[ -n "${{ steps.check_release.outputs.release_id }}" ]]; then
+              gh api \
+                --method PATCH \
+                -H "Accept: application/vnd.github+json" \
+                /repos/${{ github.repository }}/releases/${{ steps.check_release.outputs.release_id }} \
+                -f prerelease="${IS_PRERELEASE}"
+            fi
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           
       - name: Update Major Version Tag
-        if: ${{ !contains(github.ref, '-') }}
+        if: |
+          steps.release_info.outputs.is_prerelease == 'false' &&
+          !contains(steps.release_info.outputs.tag_name, '-')
         run: |
-          git config user.name github-actions
-          git config user.email github-actions@github.com
+          # Configure git with GitHub Actions bot
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
           
-          TAG_NAME="${GITHUB_REF#refs/tags/}"
-          MAJOR_VERSION=$(echo $TAG_NAME | cut -d. -f1)
+          TAG_NAME="${{ steps.release_info.outputs.tag_name }}"
+          # Remove 'v' prefix if present
+          VERSION=${TAG_NAME#v}
+          MAJOR_VERSION="v$(echo $VERSION | cut -d. -f1)"
           
-          git tag -fa "${MAJOR_VERSION}" -m "Update ${MAJOR_VERSION} tag"
+          echo "Updating major version tag: ${MAJOR_VERSION}"
+          
+          # Create/update the major version tag
+          git tag -fa "${MAJOR_VERSION}" -m "Update ${MAJOR_VERSION} tag to ${TAG_NAME}"
+          
+          # Push the tag
+          # Using GITHUB_TOKEN here allows bypassing branch protection for tags
           git push origin "${MAJOR_VERSION}" --force
+          
+      - name: Sync Release Notes (if triggered by tag)
+        if: |
+          steps.release_info.outputs.trigger_source == 'tag_push' &&
+          steps.check_release.outputs.exists == 'true'
+        run: |
+          # Ensure release notes are generated if created via tag push
+          gh release edit "${{ steps.release_info.outputs.tag_name }}" \
+            --generate-notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
