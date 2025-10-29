@@ -36,8 +36,8 @@ jobs:
       fail-fast: false
       matrix:
         container: [
-          'ubuntu:jammy', 
-          'debian:bookworm-slim', 
+          'ubuntu:noble', 
+          'debian:trixie-slim', 
         ]
     container:
       image: ${{ matrix.container }}
